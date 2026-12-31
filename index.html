@@ -46,6 +46,7 @@ button.b,select,.row{font-size:1.1rem}
 #text{font-size:clamp(18px,5vw,22px)}#text span,h2,#toc button{text-wrap:balance}
 @media(max-width:600px){main{padding-left:10px;padding-right:10px}article{padding-left:14px;padding-right:14px}}
 .spine span{inset:40px 0 84px}.spine .sg{position:absolute;left:12%;width:76%;bottom:38px;pointer-events:none}
+#poem{position:relative}#read{touch-action:pan-y pinch-zoom;overflow-x:clip;min-height:80vh}
 </style></head><body><main>
 <section id="home"><header><h1>Сборник<br>стихов</h1><p>Геннадий Крисковец</p></header><div class="case"><div id="shelf"></div><div class="board"></div></div></section>
 <section id="read" hidden>
@@ -64,7 +65,38 @@ function open(k){b=D[k];$('book').textContent=b.t;$('read').style.setProperty('-
 function contents(){$('toc').hidden=false;$('poem').hidden=true;scrollTo(0,0)}
 function show(n){i=n;const p=b.p[i];$('toc').hidden=true;$('poem').hidden=false;$('title').textContent=nb(p[0]);$('text').replaceChildren(...p[1].split(/\n\s*\n/).map(s=>{const e=document.createElement('p');e.append(...s.split('\n').map(l=>{const v=document.createElement('span');v.textContent=nb(l);return v}));return e}));$('num').textContent=`${i+1} из ${b.p.length}`;$('prev').disabled=!i;$('next').disabled=i==b.p.length-1;scrollTo(0,0)}
 function close(){$('read').hidden=true;$('home').hidden=false}
-$('back').onclick=close;$('prev').onclick=()=>show(i-1);$('next').onclick=()=>show(i+1);$('up').onclick=contents;
-addEventListener('keydown',e=>{if($('read').hidden)return;if(e.key=='Escape')$('poem').hidden?close():contents();if($('poem').hidden)return;if(e.key=='ArrowLeft'&&i)show(i-1);if(e.key=='ArrowRight'&&i<b.p.length-1)show(i+1)});
+$('back').onclick=close;// перелистывание как в книге: страница загибается с нижнего угла
+let busy=false,flip=null;
+const half=(pts,f)=>{const o=[];pts.forEach((a,k)=>{const c=pts[(k+1)%pts.length],x=f(a),y=f(c);if(x<=0)o.push(a);if((x<0&&y>0)||(x>0&&y<0)){const q=x/(x-y);o.push([a[0]+(c[0]-a[0])*q,a[1]+(c[1]-a[1])*q])}});return o};
+const poly=p=>'polygon('+(p.length?p:[[0,0],[0,0],[0,0]]).map(q=>q[0].toFixed(1)+'px '+q[1].toFixed(1)+'px').join(',')+')';
+function begin(d){const n=i+d;if(busy||n<0||n>=b.p.length)return null;busy=true;
+const page=document.querySelector('#poem article'),from=i,y=scrollY,copy=page.cloneNode(true);copy.setAttribute('aria-hidden','true');
+const place=(el,src,z)=>el.style.cssText=`position:absolute;margin:0;pointer-events:none;top:${src.offsetTop}px;left:${src.offsetLeft}px;width:${src.offsetWidth}px;height:${src.offsetHeight}px;overflow:hidden;z-index:${z}`;
+place(copy,page,d>0?2:0);$('poem').append(copy);show(n);scrollTo(0,y);page.style.position='relative';page.style.zIndex=1;
+const top=d>0?copy:page,w=top.offsetWidth,h=top.offsetHeight,H=Math.max(200,Math.min(h,innerHeight-top.getBoundingClientRect().top));
+const wrap=document.createElement('div'),back=document.createElement('div');place(wrap,top,3);wrap.style.overflow='visible';wrap.style.filter='drop-shadow(-6px 4px 10px #0006)';back.style.cssText='position:absolute;inset:0';wrap.append(back);$('poem').append(wrap);
+const s={t:d>0?0:1,set(t){s.t=t=Math.max(.001,Math.min(1,t));
+const P=[w-2*w*t,H-Math.sin(Math.PI*t)*H*.22],v=[w-P[0],H-P[1]],M=[(w+P[0])/2,(H+P[1])/2],len=Math.hypot(...v),u=[v[0]/len,v[1]/len];
+const f=q=>(q[0]-M[0])*u[0]+(q[1]-M[1])*u[1],rect=[[0,0],[w,0],[w,h],[0,h]];
+const cut=half(rect,q=>-f(q));top.style.clipPath=poly(half(rect,f));
+back.style.clipPath=poly(cut.map(q=>{const k=2*f(q);return[q[0]-k*u[0],q[1]-k*u[1]]}));
+const a=Math.atan2(u[0],-u[1]),L=Math.abs(w*Math.sin(a))+Math.abs(h*Math.cos(a)),p=(M[0]-w/2)*u[0]+(M[1]-h/2)*u[1]+L/2;
+back.style.background=`linear-gradient(${a}rad,#0000 ${p-140}px,#0001 ${p-70}px,#fff5 ${p-28}px,#0004 ${p}px),var(--page)`},
+end(go){const goal=(d>0)==go?1:0,t0=s.t,start=performance.now(),dur=250+550*Math.abs(goal-t0);
+const done=()=>{copy.remove();wrap.remove();page.style.clipPath='';if(go)scrollTo(0,0);else{show(from);scrollTo(0,y)}busy=false};
+const step=now=>{const k=Math.min(1,(now-start)/dur),e=k<.5?2*k*k:1-2*(1-k)*(1-k);s.set(t0+(goal-t0)*e);k<1?requestAnimationFrame(step):done()};requestAnimationFrame(step)}};
+s.set(s.t);return s}
+function turn(d){const n=i+d;if(n<0||n>=b.p.length||busy)return;if(matchMedia('(prefers-reduced-motion: reduce)').matches)return show(n);begin(d)?.end(true)}
+let sx=null,sy=0,dir=0,wd=1,part=0,when=0;
+$('read').addEventListener('touchstart',e=>{if(flip)return;sx=e.touches.length==1?e.touches[0].clientX:null;sy=e.touches[0].clientY;dir=0;when=Date.now()},{passive:true});
+$('read').addEventListener('touchmove',e=>{if(sx===null||$('poem').hidden)return;const dx=e.touches[0].clientX-sx,dy=e.touches[0].clientY-sy;
+if(!flip){if(Math.abs(dx)<12||Math.abs(dx)<Math.abs(dy)*1.3)return;dir=dx<0?1:-1;flip=begin(dir);if(!flip)return;wd=document.querySelector('#poem article').offsetWidth}
+part=Math.max(0,-dx*dir/wd);flip.set(dir>0?part:1-part*1.4)},{passive:true});
+function release(e){if(flip){const fast=Date.now()-when<300&&part>.08;flip.end(e.type=='touchend'&&(part>.25||fast));flip=null;sx=null;return}
+if(sx===null||e.type!='touchend')return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;
+if(dx<50||dx<Math.abs(dy)*1.5)return;if($('poem').hidden)close();else if(!i)contents()}
+$('read').addEventListener('touchend',release);$('read').addEventListener('touchcancel',release);
+$('prev').onclick=()=>turn(-1);$('next').onclick=()=>turn(1);$('up').onclick=contents;
+addEventListener('keydown',e=>{if($('read').hidden)return;if(e.key=='Escape')$('poem').hidden?close():contents();if($('poem').hidden)return;if(e.key=='ArrowLeft')turn(-1);if(e.key=='ArrowRight')turn(1)});
 
 </script></body></html>
